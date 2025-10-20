@@ -1,0 +1,330 @@
+// ==================== ACCOUNTING SYSTEM (Phase 8) ====================
+// Add this to the end of your schema.prisma file
+
+// Accounting Enums
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CHEQUE
+  MOBILE_MONEY
+  CARD
+}
+
+enum FeeStatus {
+  PENDING
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+enum SalaryStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum BillStatus {
+  PENDING
+  PARTIAL
+  PAID
+  CANCELLED
+}
+
+enum TransactionType {
+  RECEIPT
+  PAYMENT
+  JOURNAL
+  FEE_PAYMENT
+  SALARY_PAYMENT
+  BILL_PAYMENT
+}
+
+// Chart of Accounts
+model Account {
+  id          String      @id @default(uuid())
+  code        String      @unique
+  name        String
+  type        AccountType
+  description String?
+  balance     Float       @default(0)
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  // Relations
+  debitEntries  Entry[]  @relation("DebitAccount")
+  creditEntries Entry[]  @relation("CreditAccount")
+  
+  @@map("accounts")
+  @@index([type])
+}
+
+// Transactions (header for double-entry)
+model AccountingTransaction {
+  id            String          @id @default(uuid())
+  date          DateTime        @default(now())
+  type          TransactionType
+  reference     String?
+  description   String
+  totalAmount   Float
+  createdBy     String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  
+  // Relations
+  entries       Entry[]
+  payments      FeePayment[]
+  salaryPayment SalaryPayment?
+  billPayment   BillPayment?
+  user          User            @relation(fields: [createdBy], references: [id])
+  
+  @@map("accounting_transactions")
+  @@index([date])
+  @@index([type])
+  @@index([createdBy])
+}
+
+// Journal Entries (double-entry lines)
+model Entry {
+  id            String                 @id @default(uuid())
+  transactionId String
+  accountId     String
+  entryType     String                 // 'DEBIT' or 'CREDIT'
+  amount        Float
+  description   String?
+  createdAt     DateTime               @default(now())
+  
+  // Relations
+  transaction   AccountingTransaction  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  debitAccount  Account?               @relation("DebitAccount", fields: [accountId], references: [id])
+  creditAccount Account?               @relation("CreditAccount", fields: [accountId], references: [id])
+  
+  @@map("entries")
+  @@index([transactionId])
+  @@index([accountId])
+}
+
+// Student Fees
+model StudentFee {
+  id          String    @id @default(uuid())
+  studentId   String
+  name        String
+  description String?
+  amount      Float
+  dueDate     DateTime?
+  status      FeeStatus @default(PENDING)
+  paidAmount  Float     @default(0)
+  term        String    @default("Term 1")
+  academicYear String   @default("2024/2025")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  // Relations
+  student     Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  payments    FeePayment[]
+  
+  @@map("student_fees")
+  @@index([studentId])
+  @@index([status])
+}
+
+// Fee Payments
+model FeePayment {
+  id              String                 @id @default(uuid())
+  feeId           String
+  studentId       String
+  transactionId   String
+  amount          Float
+  paymentMethod   PaymentMethod
+  reference       String?
+  remarks         String?
+  receivedBy      String
+  paymentDate     DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+  
+  // Relations
+  fee             StudentFee             @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  student         Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  transaction     AccountingTransaction  @relation(fields: [transactionId], references: [id])
+  receiver        User                   @relation("FeePaymentReceiver", fields: [receivedBy], references: [id])
+  
+  @@map("fee_payments")
+  @@index([feeId])
+  @@index([studentId])
+  @@index([paymentDate])
+}
+
+// Salary Records
+model TeacherSalary {
+  id            String        @id @default(uuid())
+  teacherId     String
+  month         String
+  year          Int
+  basicSalary   Float
+  allowances    Float         @default(0)
+  deductions    Float         @default(0)
+  netSalary     Float
+  status        SalaryStatus  @default(PENDING)
+  generatedBy   String
+  generatedAt   DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  // Relations
+  teacher       Teacher          @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  generator     User             @relation("SalaryGenerator", fields: [generatedBy], references: [id])
+  payment       SalaryPayment?
+  
+  @@unique([teacherId, month, year])
+  @@map("teacher_salaries")
+  @@index([status])
+}
+
+// Salary Payments
+model SalaryPayment {
+  id            String                 @id @default(uuid())
+  salaryId      String                 @unique
+  transactionId String                 @unique
+  amount        Float
+  paymentMethod PaymentMethod
+  reference     String?
+  remarks       String?
+  paidBy        String
+  paymentDate   DateTime               @default(now())
+  createdAt     DateTime               @default(now())
+  
+  // Relations
+  salary        TeacherSalary          @relation(fields: [salaryId], references: [id], onDelete: Cascade)
+  transaction   AccountingTransaction  @relation(fields: [transactionId], references: [id])
+  payer         User                   @relation("SalaryPayer", fields: [paidBy], references: [id])
+  
+  @@map("salary_payments")
+  @@index([paymentDate])
+}
+
+// Suppliers
+model Supplier {
+  id          String   @id @default(uuid())
+  name        String
+  email       String?
+  phone       String?
+  address     String?
+  contactPerson String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  bills       Bill[]
+  
+  @@map("suppliers")
+}
+
+// Bills (Supplier invoices)
+model Bill {
+  id          String     @id @default(uuid())
+  supplierId  String
+  billNumber  String     @unique
+  description String
+  amount      Float
+  dueDate     DateTime?
+  status      BillStatus @default(PENDING)
+  paidAmount  Float      @default(0)
+  createdBy   String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  
+  // Relations
+  supplier    Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  creator     User          @relation(fields: [createdBy], references: [id])
+  payment     BillPayment?
+  
+  @@map("bills")
+  @@index([supplierId])
+  @@index([status])
+}
+
+// Bill Payments
+model BillPayment {
+  id            String                 @id @default(uuid())
+  billId        String                 @unique
+  transactionId String                 @unique
+  amount        Float
+  paymentMethod PaymentMethod
+  reference     String?
+  remarks       String?
+  paidBy        String
+  paymentDate   DateTime               @default(now())
+  createdAt     DateTime               @default(now())
+  
+  // Relations
+  bill          Bill                   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  transaction   AccountingTransaction  @relation(fields: [transactionId], references: [id])
+  payer         User                   @relation("BillPayer", fields: [paidBy], references: [id])
+  
+  @@map("bill_payments")
+  @@index([paymentDate])
+}
+
+// Bank Accounts
+model BankAccount {
+  id            String   @id @default(uuid())
+  accountName   String
+  accountNumber String   @unique
+  bankName      String
+  branch        String?
+  balance       Float    @default(0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  reconciliations BankReconciliation[]
+  
+  @@map("bank_accounts")
+}
+
+// Bank Reconciliation
+model BankReconciliation {
+  id              String      @id @default(uuid())
+  bankAccountId   String
+  reconciliationDate DateTime
+  statementBalance Float
+  bookBalance     Float
+  difference      Float
+  notes           String?
+  reconciledBy    String
+  createdAt       DateTime    @default(now())
+  
+  // Relations
+  bankAccount     BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+  reconciler      User        @relation(fields: [reconciledBy], references: [id])
+  
+  @@map("bank_reconciliations")
+  @@index([bankAccountId])
+  @@index([reconciliationDate])
+}
+
+// Update User model to add accounting relations
+// Add these to the existing User model relations:
+// accountingTransactions AccountingTransaction[]
+// feePaymentsReceived    FeePayment[]            @relation("FeePaymentReceiver")
+// salariesGenerated      TeacherSalary[]         @relation("SalaryGenerator")
+// salaryPayments         SalaryPayment[]         @relation("SalaryPayer")
+// billsCreated           Bill[]
+// billPayments           BillPayment[]           @relation("BillPayer")
+// bankReconciliations    BankReconciliation[]
+
+// Update Student model to add:
+// fees         StudentFee[]
+// feePayments  FeePayment[]
+
+// Update Teacher model to add:
+// salaries     TeacherSalary[]
